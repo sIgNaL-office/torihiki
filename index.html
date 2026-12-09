@@ -327,7 +327,33 @@ function docsFor(d){
 function genDocsFor(d){
   if(d.type==='sale')return[...(d.feeType.includes('仲介手数料')?[['receipt','仲介手数料 領収書']]:[]),...(d.feeType.includes('業務委託料')?[['itakuinv','業務委託料 請求書'],['itakurcpt','業務委託料 領収書']]:[]),['handover','引渡確認書'],['seisan','固都税精算書'],['kishu','決済金種一覧']];
   if(d.type==='buy'||isOwn(d))return[['handover','引渡確認書'],['seisan','固都税精算書'],['kishu','決済金種一覧']];
-  return[['receipt','領収書'],['adinv','AD請求書']];
+  const fee=(+d.brokerIn||0)>0,ad=(+d.adRate||0)>0;
+  return[...(fee?[['brokerinv','仲介手数料 請求書'],['receipt','仲介手数料 領収書']]:[]),...(ad?[['adinv','AD請求書']]:[])];
+}
+/* 賃貸：契約時に出す請求書・領収書（契約予定〜入居・精算準備で作成できる） */
+const rentBillTo=d=>d.brokerTo||d.buyer;
+const rentBrokerDue=d=>d.brokerDue||d.contractDate;
+const adBillTo=d=>d.adTo||(d.otherBroker&&d.otherBroker!=='なし'?d.otherBroker:d.seller);
+function regNote(){return COMPANY.invoiceNo?`登録番号 ${esc(COMPANY.invoiceNo)}`:'登録番号 T〇〇〇〇〇〇〇〇〇〇〇〇〇（サンプル）'}
+function docPanel(d,g,extra){
+  if(!g.length)return`<p class="muted small">仲介手数料・ADの金額が0円のため、作成する書類はありません。</p>`;
+  const tab=UI.docTab&&g.find(x=>x[0]===UI.docTab)?UI.docTab:g[0][0];
+  return`<div class="doctabs">${g.map(([k,l])=>`<button data-act="doctab" data-k="${k}" aria-pressed="${k===tab}">${l}${(d.gen||{})[k]?' ✓':''}</button>`).join('')}</div>
+    <div class="paperwrap">${paper(d,tab)}</div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-act="genpdf" data-k="${tab}">PDFを作成して案件フォルダに保存</button>${d.gen&&typeof d.gen[tab]==='string'?`<a class="lnk small" target="_blank" href="${esc(d.gen[tab])}">作成済みPDFを開く</a>`:''}${extra||''}</div>`;
+}
+function rentBillPanel(d){
+  const lock=d.stage>=6&&!isAdmin();const dis=lock?'disabled':'';
+  return`<h3 style="margin-top:22px">仲介手数料・ADの請求書／領収書</h3>
+    <p class="muted small" style="margin-top:-6px">契約時に受け取る仲介手数料の請求書・領収書と、管理会社あてのAD請求書を作成できます。</p>
+    <div class="form" style="margin-bottom:12px">
+      ${d.stage===0?`<div class="fld"><label for="b_fee">仲介手数料（税込・円）</label><input id="b_fee" type="number" data-edit="brokerIn" value="${+d.brokerIn||0}" ${dis}><span class="small muted">上限 ${yen(autoBrokerIn(d))}</span></div>`:''}
+      <div class="fld"><label for="b_to">仲介手数料の請求先</label><input id="b_to" data-edit="brokerTo" value="${esc(d.brokerTo||'')}" placeholder="${esc(d.buyer||'借主')}" ${dis}></div>
+      <div class="fld"><label for="b_due">お支払期日</label><input id="b_due" type="date" data-edit="brokerDue" value="${esc(rentBrokerDue(d)||'')}" ${dis}></div>
+      ${d.stage===0?`<div class="fld"><label for="b_ad">AD（賃料の何%）</label><input id="b_ad" type="number" data-edit="adRate" value="${+d.adRate||0}" ${dis}></div>`:''}
+      <div class="fld"><label for="b_adto">AD請求先（管理会社など）</label><input id="b_adto" data-edit="adTo" value="${esc(d.adTo||'')}" placeholder="${esc(adBillTo({...d,adTo:''})||'貸主')}" ${dis}></div>
+    </div>
+    ${docPanel(d,genDocsFor(d))}`;
 }
 function taxSplit(d){
   const tax=+d.tax||0;if(!tax||!d.settleDate)return{tax,buyer:0,days:0,total:0};
@@ -544,6 +570,9 @@ function vNew(){
       <div class="fld" data-for="rent"><label for="f_rent">賃料（円／月）</label><input id="f_rent" type="number" value=""></div>
       <div class="fld" data-for="rent"><label for="f_ad">AD（賃料の何%）0ならADなし</label><input id="f_ad" type="number" value="0"></div>
       <div class="fld" data-for="broker"><label for="f_bfee">仲介手数料（税込・円）</label><input id="f_bfee" type="number" value=""><span class="small muted" id="h_bfee"></span></div>
+      <div class="fld" data-for="rent"><label for="f_bto">仲介手数料の請求先</label><input id="f_bto" value="" placeholder="空欄なら借主"></div>
+      <div class="fld" data-for="rent"><label for="f_bdue">仲介手数料のお支払期日</label><input id="f_bdue" type="date" value=""><span class="small muted">空欄なら契約予定日</span></div>
+      <div class="fld" data-for="rent"><label for="f_adto">AD請求先（管理会社など）</label><input id="f_adto" value="" placeholder="空欄なら貸主"></div>
       <div class="fld" data-for="itaku"><label for="f_ifee">業務委託料（税込・円）</label><input id="f_ifee" type="number" value=""></div>
       <div class="fld"><label for="f_cdate">契約予定日</label><input id="f_cdate" type="date" value="" required></div>
       <div class="fld"><label for="f_sdate">決済・引渡（入居）予定日</label><input id="f_sdate" type="date" value=""></div>
@@ -566,7 +595,7 @@ function readForm(){
   const type=f.type.value;
   return{type,feeType:type==='rent'?'仲介手数料':isOwn({type})?'売却益':f.feeType.value,side:type==='rent'?'借主側':f.side.value,cost:+g('f_cost'),expense:+g('f_exp'),
     name:g('f_name'),agent:g('f_agent'),location:g('f_loc'),kind:g('f_kind'),...areaOf(g('f_kind'),g('f_land'),g('f_bldg')),price:+g('f_price'),deposit:+g('f_dep'),
-    rent:+g('f_rent'),feeMonths:1,adRate:+g('f_ad'),brokerIn:+g('f_bfee'),itakuIn:+g('f_ifee'),contractDate:g('f_cdate'),settleDate:g('f_sdate'),
+    rent:+g('f_rent'),feeMonths:1,adRate:+g('f_ad'),brokerIn:+g('f_bfee'),itakuIn:+g('f_ifee'),contractDate:g('f_cdate'),settleDate:g('f_sdate'),brokerTo:g('f_bto'),brokerDue:g('f_bdue'),adTo:g('f_adto'),
     seller:g('f_seller'),buyer:g('f_buyer'),sellerPro:document.getElementById('f_sellerPro').checked,buyerPro:document.getElementById('f_buyerPro').checked,otherBroker:g('f_other'),tax:+g('f_tax'),special:g('f_sp'),
     takkenNeeded:f.tk.value==='need'};
 }
@@ -630,7 +659,8 @@ function stagePanel(d,s){
     <div><dt>決済予定日</dt><dd>${jd(d.settleDate)}</dd></div></dl>
     <div style="margin:16px 0" class="alert ${d.takkenNeeded?'warn':''}"><div class="t"><b>宅建士の手配</b><br>${d.takkenNeeded?'契約当日に宅建士の手配が必要です。':'担当者本人が宅建士として重要事項説明・35条書面／37条書面への記名を行います。'}${d.buyerPro&&d.type!=='buy'?`<br><span class="small">${d.type==='rent'?'借主':'買主'}が宅建業者のため、重要事項の説明は不要です（35条書面の交付と宅建士の記名は必要）。</span>`:''}</div></div>
     <p class="muted small">契約が完了したら、契約報告に進んで契約書類をアップロードします。</p>
-    <button class="btn primary" data-act="advance" ${d.stage!==0?'disabled':''}>契約が完了した → 契約報告へ</button>`}
+    <button class="btn primary" data-act="advance" ${d.stage!==0?'disabled':''}>契約が完了した → 契約報告へ</button>
+    ${d.type==='rent'?rentBillPanel(d):''}`}
   if(s===1){return`<div class="row spread"><h2>契約報告</h2></div>
     <h3>${isOwn(d)?'売却益の確定':'報酬額の確定（税込で入力）'}</h3>
     <div class="form" style="margin-bottom:8px">
@@ -640,11 +670,12 @@ function stagePanel(d,s){
     </div>
     <div class="calc" style="margin-bottom:16px">会社売上（税別） <b>${yen(revenue(d))}</b><div class="small muted">${feeSummary(d)}</div></div>
     <div class="row" style="margin-bottom:14px"><label class="small"><input type="checkbox" data-edit="sellerPro" id="r_sp" ${d.sellerPro?'checked':''} ${d.stage!==1?'disabled':''}> ${d.type==='rent'?'貸主':'売主'}は宅建業者</label><label class="small"><input type="checkbox" data-edit="buyerPro" id="r_bp" ${d.buyerPro?'checked':''} ${d.stage!==1?'disabled':''}> ${d.type==='rent'?'借主':'買主'}は宅建業者</label></div>
+    ${d.type==='rent'?rentBillPanel(d)+'<div style="height:18px"></div>':''}
     <h3>契約書類</h3>
     <p class="muted small" style="margin-top:-6px">契約時に保管が必要な書類です。申請すると契約台帳スプレッドシートに自動記帳されます。</p>
     ${checklist(d,'契約')}
     <div class="row" style="margin-top:16px"><button class="btn primary" data-act="report1" ${d.stage!==1?'disabled':''}>契約報告を申請</button>${missing(d,'契約').length?`<span class="small" style="color:var(--bad)">必須書類があと${missing(d,'契約').length}点必要です</span>`:''}</div>`}
-  if(s===2){const g=genDocsFor(d);const tab=UI.docTab&&g.find(x=>x[0]===UI.docTab)?UI.docTab:g[0][0];
+  if(s===2){const g=genDocsFor(d);
     return`<h2>${d.type==='rent'?'入居・精算準備':'決済準備'}</h2>
     ${d.type!=='rent'?`<div class="form" style="margin-bottom:14px">
       <div class="fld"><label for="e_tax">固都税 年額（円）</label><input id="e_tax" type="number" data-edit="tax" value="${d.tax}"></div>
@@ -652,9 +683,7 @@ function stagePanel(d,s){
       <div class="fld"><label for="e_jud">登記費用（司法書士・円）</label><input id="e_jud" type="number" data-edit="judicial" value="${d.judicial}"></div>
       <div class="fld"><label for="e_bank">売主振込先</label><input id="e_bank" data-edit="sellerBank" value="${esc(d.sellerBank)}"></div>
       ${d.feeType.includes('業務委託料')?`<div class="fld"><label for="e_ipay">業務委託料の支払者</label><input id="e_ipay" data-edit="itakuPayer" value="${esc(d.itakuPayer||d.buyer)}"></div><div class="fld"><label for="e_iamt">業務委託料（税込・円）</label><input id="e_iamt" type="number" data-edit="itakuIn" value="${+d.itakuIn||0}"></div>`:''}</div>`:''}
-    <div class="doctabs">${g.map(([k,l])=>`<button data-act="doctab" data-k="${k}" aria-pressed="${k===tab}">${l}${(d.gen||{})[k]?' ✓':''}</button>`).join('')}</div>
-    <div class="paperwrap">${paper(d,tab)}</div>
-    <div class="row" style="margin-top:14px"><button class="btn" data-act="genpdf" data-k="${tab}">PDFを作成して案件フォルダに保存</button>${d.gen&&typeof d.gen[tab]==='string'?`<a class="lnk small" target="_blank" href="${esc(d.gen[tab])}">作成済みPDFを開く</a>`:''}<button class="btn primary" data-act="advance" ${d.stage!==2?'disabled':''}>${d.type==='rent'?'入居・入金が完了した':'決済・引渡が完了した'} → 完了報告へ</button></div>`}
+    ${docPanel(d,g,`<button class="btn primary" data-act="advance" ${d.stage!==2?'disabled':''}>${d.type==='rent'?'入居・入金が完了した':'決済・引渡が完了した'} → 完了報告へ</button>`)}${g.length?'':`<div class="row" style="margin-top:14px"><button class="btn primary" data-act="advance" ${d.stage!==2?'disabled':''}>入居・入金が完了した → 完了報告へ</button></div>`}`}
   if(s===3){return`<div class="row spread"><h2>${d.type==='rent'?'入居完了報告':'決済完了報告'}</h2></div>
     <p class="muted small" style="margin-top:-6px">署名・押印済みの書類や振込控えをアップロードします。</p>
     ${checklist(d,'決済')}
@@ -663,7 +692,7 @@ function stagePanel(d,s){
     return`<h2>書類保管（Google Drive）</h2>
     <p class="small"><a class="lnk" target="_blank" href="${esc(d.folderUrl||'#')}">案件フォルダを開く</a>（${d.type==='rent'?'賃貸':'売買'} / ${esc((d.contractDate||'')+'_'+d.name)}）</p>
     <div class="tree">${docs.map(x=>{const f=(d.files||{})[x.k];if(!f&&!x.req)return'';return`<div class="f ${f?'':'miss'}">${icoFile()}<span class="name">${f?`<a class="lnk" target="_blank" href="${esc((d.fileLinks||{})[x.k]||'#')}">${esc(f)}</a>`:x.no+x.n}</span>${f?'':'<span class="pill bad">不足</span>'}</div>`}).join('')}
-    ${Object.entries(d.gen||{}).map(([k,u])=>typeof u==='string'?`<div class="f">${icoFile()}<span class="name"><a class="lnk" target="_blank" href="${esc(u)}">作成した書類（${esc(k)}）</a></span></div>`:'').join('')}</div>
+    ${Object.entries(d.gen||{}).map(([k,u])=>typeof u==='string'?`<div class="f">${icoFile()}<span class="name"><a class="lnk" target="_blank" href="${esc(u)}">作成した書類（${esc((genDocsFor(d).find(x=>x[0]===k)||[k,k])[1])}）</a></span></div>`:'').join('')}</div>
     ${miss.length?`<div class="alert bad" style="margin-top:14px"><div class="t">宅建業法・犯収法上で保管が必要な書類が <b>${miss.length}点</b> 不足しています：${miss.map(x=>x.no+x.n).join('、')}</div></div>${checklistFor(d,miss)}`:'<div class="alert" style="margin-top:14px"><div class="t">必須書類はすべて揃っています。</div></div>'}
     <div class="row" style="margin-top:14px"><button class="btn primary" data-act="store" ${d.stage!==4?'disabled':''}>保管を確定</button></div>`}
   if(s===5){return`<h2>歩合請求</h2><p class="muted small" style="margin-top:-6px">${isAdmin()?'エージェント情報と歩合率から自動作成されます。':'登録済みの請求者情報から自動作成されます。'}</p>
@@ -682,20 +711,20 @@ function paper(d,k){
   const tx=taxSplit(d);const rev=revenue(d);
   if(k==='receipt'){
     const fb=feeBreakdown(d);const pin=d.type==='rent'?fb.brokerIn:fb.perIn,per=exTax(pin);
-    const to=d.type==='rent'?d.buyer:(d.side==='売主側'?d.seller:d.buyer);
+    const to=d.type==='rent'?rentBillTo(d):(d.side==='売主側'?d.seller:d.buyer);
     return`<div class="paper"><h4>領収書</h4><div class="to">${esc(to)} 様</div>
     <div class="amt">金 ${fmt(pin)} 円也</div><div>但し　${esc(d.name)}　${d.type==='rent'?'賃貸借':'売買'}の媒介報酬として</div>
     <table style="margin-top:12px;width:60%"><tr><th>税抜金額</th><td style="text-align:right">${yen(per)}</td></tr><tr><th>消費税（10%）</th><td style="text-align:right">${yen(pin-per)}</td></tr></table>
-    <div class="note">登録番号 T〇〇〇〇〇〇〇〇〇〇〇〇〇（サンプル）${d.side==='両手'?'<br>※両手取引のため、売主様宛にも同額の領収書を作成します。':''}</div>${issuer()}</div>`}
+    <div class="note">${regNote()}${d.side==='両手'?'<br>※両手取引のため、売主様宛にも同額の領収書を作成します。':''}</div>${issuer()}</div>`}
   if(k==='itakuinv'||k==='itakurcpt'){
     const ain=+d.itakuIn||0,amt=exTax(ain),atx=ain-amt;const to=d.itakuPayer||d.buyer;
     if(k==='itakurcpt')return`<div class="paper"><h4>領収書</h4><div class="to">${esc(to)} 様</div>
     <div class="amt">金 ${fmt(ain)} 円也</div><div>但し　${esc(d.name)}　に係る業務委託料として</div>
     <table style="margin-top:12px;width:60%"><tr><th>税抜金額</th><td style="text-align:right">${yen(amt)}</td></tr><tr><th>消費税（10%）</th><td style="text-align:right">${yen(atx)}</td></tr></table>
-    <div class="note">登録番号 T〇〇〇〇〇〇〇〇〇〇〇〇〇（サンプル）</div>${issuer()}</div>`;
+    <div class="note">${regNote()}</div>${issuer()}</div>`;
     return`<div class="paper"><h4>請求書</h4><div class="to">${esc(to)} 御中</div><p>業務委託契約に基づき、下記のとおりご請求申し上げます。</p>
     <table style="width:100%"><tr><th style="width:30%">件名</th><td>${esc(d.name)}　業務委託料</td></tr><tr><th>物件所在</th><td>${esc(d.location)}</td></tr><tr><th>税抜金額</th><td style="text-align:right">${yen(amt)}</td></tr><tr><th>消費税（10%）</th><td style="text-align:right">${yen(atx)}</td></tr><tr class="tot"><th>ご請求額（税込）</th><td style="text-align:right">${yen(ain)}</td></tr><tr><th>お支払期日</th><td>${jd(d.settleDate)}（決済日）</td></tr><tr><th>お振込先</th><td>${COMPANY.bank}</td></tr></table>
-    <div class="note">登録番号 T〇〇〇〇〇〇〇〇〇〇〇〇〇（サンプル）</div>${issuer()}</div>`}
+    <div class="note">${regNote()}</div>${issuer()}</div>`}
   if(k==='handover'){
     return`<div class="paper"><h4>引渡確認書</h4><p>${esc(d.type==='buy'?COMPANY.name:d.buyer)}（以下「買主」）は、${esc(d.seller)}（以下「売主」）との間で ${jd(d.contractDate)} 付で締結した不動産売買契約に基づき、下記不動産の引渡しを本日受けたことを確認します。</p>
     <table style="width:100%"><tr><th style="width:28%">所在</th><td>${esc(d.location)}</td></tr><tr><th>種類</th><td>${esc(d.kind)}</td></tr><tr><th>面積</th><td>${esc(d.area)}</td></tr><tr><th>売買代金</th><td>${yen(d.price)}</td></tr><tr><th>引渡日</th><td>${jd(d.settleDate)}</td></tr><tr><th>鍵・書類</th><td>鍵　　本／関係書類一式</td></tr></table>
@@ -723,10 +752,16 @@ function paper(d,k){
     ${rows.map(r=>`<tr><td>${r[0]}</td><td style="font-size:12px">${r[1]}</td><td style="text-align:right;white-space:nowrap">${yen(r[2])}</td><td style="font-size:12px">${esc(r[3])}<br>${esc(r[4])}</td></tr>`).join('')}
     <tr class="tot"><td colspan="2">合計</td><td style="text-align:right;white-space:nowrap">${yen(tot)}</td><td></td></tr></table>
     <div class="note">管理費・修繕積立金・賃料等の精算がある場合は行を追加します。</div></div>`}
+  if(k==='brokerinv'){
+    const ain=+d.brokerIn||0,amt=exTax(ain),atx=ain-amt;
+    return`<div class="paper"><h4>請求書</h4><div class="to">${esc(rentBillTo(d))} 様</div><p>下記のとおり仲介手数料をご請求申し上げます。</p>
+    <table style="width:100%"><tr><th style="width:30%">件名</th><td>${esc(d.name)}　賃貸借の媒介報酬（仲介手数料）</td></tr><tr><th>物件所在</th><td>${esc(d.location)}</td></tr><tr><th>賃料</th><td>${yen(d.rent)}／月</td></tr><tr><th>契約日</th><td>${jd(d.contractDate)}</td></tr><tr><th>税抜金額</th><td style="text-align:right">${yen(amt)}</td></tr><tr><th>消費税（10%）</th><td style="text-align:right">${yen(atx)}</td></tr><tr class="tot"><th>ご請求額（税込）</th><td style="text-align:right">${yen(ain)}</td></tr><tr><th>お支払期日</th><td>${jd(rentBrokerDue(d))}</td></tr><tr><th>お振込先</th><td>${esc(COMPANY.bank)}</td></tr></table>
+    <div class="note">${regNote()}</div>${issuer()}</div>`}
   if(k==='adinv'){
-    const ad=(+d.rent||0)*(+d.adRate||0)/100;
-    return`<div class="paper"><h4>請求書</h4><div class="to">${esc(d.otherBroker||d.seller)} 御中</div><p>下記のとおり広告料（AD）をご請求申し上げます。</p>
-    <table style="width:100%"><tr><th>物件</th><td>${esc(d.location)}</td></tr><tr><th>契約日</th><td>${jd(d.contractDate)}</td></tr><tr><th>賃料</th><td>${yen(d.rent)}</td></tr><tr><th>広告料</th><td>${ad?`賃料の${d.adRate}%　${yen(ad)}（税別）`:'ADなし'}</td></tr><tr class="tot"><th>ご請求額（税込）</th><td>${yen(ad*1.1)}</td></tr><tr><th>お振込先</th><td>${COMPANY.bank}</td></tr></table>${issuer()}</div>`}
+    const adRaw=(+d.rent||0)*(+d.adRate||0)/100,ad=Math.round(adRaw),adIn=Math.round(adRaw*1.1);
+    return`<div class="paper"><h4>請求書</h4><div class="to">${esc(adBillTo(d))} 御中</div><p>下記のとおり広告料（AD）をご請求申し上げます。</p>
+    <table style="width:100%"><tr><th style="width:30%">物件</th><td>${esc(d.name)}<br><span style="font-size:11.5px">${esc(d.location)}</span></td></tr><tr><th>借主</th><td>${esc(d.buyer)}</td></tr><tr><th>契約日</th><td>${jd(d.contractDate)}</td></tr><tr><th>賃料</th><td>${yen(d.rent)}／月</td></tr><tr><th>広告料（税抜）</th><td style="text-align:right">${ad?`賃料の${d.adRate}%　${yen(ad)}`:'ADなし'}</td></tr><tr><th>消費税（10%）</th><td style="text-align:right">${yen(adIn-ad)}</td></tr><tr class="tot"><th>ご請求額（税込）</th><td style="text-align:right">${yen(adIn)}</td></tr><tr><th>お振込先</th><td>${esc(COMPANY.bank)}</td></tr></table>
+    <div class="note">${regNote()}</div>${issuer()}</div>`}
   return'';
 }
 function invoice(d){

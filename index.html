@@ -382,14 +382,16 @@ function grossOf(d,agents){const a=agents.find(x=>x.id===d.agent);return Math.fl
 function payoutCalc(d,agents,deals){const a=agents.find(x=>x.id===d.agent);const r=revenue(d),ri=revenueIn(d),rate=rateOf(a,d);const g=Math.floor(ri*rate/100);
   const reg=isReg(a);let p=g,t=0,ded=0,note='';
   if(reg){t=g-Math.floor(g*10/11)}
-  else if(a&&a.special){
-    /* 経過措置（2026/10〜：免税事業者からの仕入は消費税相当の70%を控除可）→ 控除できない30%分だけ差し引く。年1,000万円を超えた部分は通常どおり÷1.1 */
+  else if(a&&a.special&&d.type==='rent'){
+    /* 特例（賃貸のみ。売買は通常どおり÷1.1）：会社は経過措置で消費税相当の一部（2026/10〜は70%）を控除できるので、
+       登録事業者に歩合を払う場合と会社の実負担が同じになる額を支払う＝歩合×10÷(11−控除割合)（2026/10〜は÷1.03）。
+       年間（暦年・賃貸の歩合合計）1,000万円を超えた部分は通常どおり÷1.1 */
     const y=(d.settleDate||'').slice(0,4);
-    const before=deals.filter(x=>x.agent===d.agent&&x.id!==d.id&&(x.settleDate||'').slice(0,4)===y&&((x.settleDate||'')<(d.settleDate||'')||((x.settleDate||'')===(d.settleDate||'')&&x.id<d.id))).reduce((s2,x)=>s2+grossOf(x,agents),0);
+    const before=deals.filter(x=>x.agent===d.agent&&x.type==='rent'&&x.id!==d.id&&(x.settleDate||'').slice(0,4)===y&&((x.settleDate||'')<(d.settleDate||'')||((x.settleDate||'')===(d.settleDate||'')&&x.id<d.id))).reduce((s2,x)=>s2+grossOf(x,agents),0);
     const inCap=Math.max(0,Math.min(g,SPECIAL_CAP-before)),over=g-inCap;
-    const cr=keikaRate(d.settleDate),nd=Math.round((1-cr)*100);
-    ded=Math.round((inCap-inCap*10/11)*(1-cr))+(over-Math.floor(over*10/11));
-    p=g-ded;note=over>0?`経過措置の特例（${nd}%分控除）と通常控除の併用：年間1,000万円超過分 ${fmt(over)}円は÷1.1`:`経過措置の特例：消費税相当額の${nd}%分のみ控除`;
+    const cr=keikaRate(d.settleDate),dv=((11-cr)/10).toFixed(2);
+    p=Math.floor(inCap*10/(11-cr))+Math.floor(over*10/11);ded=g-p;
+    note=over>0?`経過措置の特例（÷${dv}）と通常控除の併用：年間1,000万円超過分 ${fmt(over)}円は÷1.1`:`経過措置の特例：歩合÷${dv}（会社の負担が登録事業者に支払う場合と同じになる額）`;
   } else {p=Math.floor(g*10/11);ded=g-p;note='適格請求書発行事業者の登録なし'}
   return{rev:r,revIn:ri,rate,gross:g,deduct:g-p,reg,pay:p,tax:t,total:p,keep:ri-p,agent:a,note}}
 function missingDocs(d,phase){const f=d.files||{};return docsFor(d).filter(x=>x.req&&(!phase||x.p===phase)&&!f[x.k])}
@@ -789,7 +791,7 @@ function vAgents(){
   const inp=(a,f,w,t='text')=>`<input class="inline-edit" style="width:${w}px;text-align:${t==='number'?'right':'left'}" type="${t}" id="${f}_${a.id}" data-agent="${a.id}" data-f="${f}" value="${esc(a[f]??'')}" aria-label="${esc(a.name)} ${f}">`;
   const chk=(a,f,l)=>`<input type="checkbox" id="${f}_${a.id}" data-agent="${a.id}" data-f="${f}" ${a[f]?'checked':''} aria-label="${esc(a.name)} ${l}">`;
   return`<div class="row spread"><h1>エージェント・歩合</h1><a class="lnk small" target="_blank" href="https://docs.google.com/spreadsheets/d/${esc((UI.links||{}).db||'')}/edit">データベース（スプレッドシート）を開く</a></div>
-  <div class="note-box">歩合＝会社売上（税込）× 歩合率（売買・賃貸で別々に設定可）。インボイス登録ありはその額を支払い、未登録は消費税相当額（÷1.1）を差し引きます。「特例」は経過措置に合わせて会社が控除できない分だけを差し引きます（暦年の歩合1,000万円まで）。ログインにはメールアドレスとパスコードが必要です。パスコードは「発行」ボタンで設定し、本人に伝えてください。</div>
+  <div class="note-box">歩合＝会社売上（税込）× 歩合率（売買・賃貸で別々に設定可）。インボイス登録ありはその額を支払い、未登録は消費税相当額（÷1.1）を差し引きます。「特例」は賃貸案件のみ、経過措置に合わせて会社の負担が登録事業者に払う場合と同じになる額を支払います（2026/10〜は歩合÷1.03。暦年の賃貸歩合1,000万円まで）。売買案件は通常どおり÷1.1です。ログインにはメールアドレスとパスコードが必要です。パスコードは「発行」ボタンで設定し、本人に伝えてください。</div>
   <section class="panel"><div class="tbl"><table><thead><tr><th>氏名</th><th>メール（ログインID）</th><th>有効</th><th>ログイン</th><th class="num">売買</th><th class="num">賃貸</th><th>インボイス</th><th>特例</th><th>請求名義（法人）</th><th>署名</th><th>登録番号</th><th>宅建士</th><th>住所</th><th>電話</th><th>振込先</th></tr></thead>
   <tbody>${S.agents.map(a=>`<tr><td>${inp(a,'name',120)}${a.role==='管理者'?' <span class="pill">管理者</span>':''}</td><td>${inp(a,'email',190,'email')}</td><td>${chk(a,'active','有効')}</td><td><button class="btn sm" data-act="setpass" data-id="${a.id}">${a.hasPass?'再発行':'発行'}</button></td><td class="num">${inp(a,'rate',56,'number')}%</td><td class="num">${inp(a,'rateRent',56,'number')}%</td><td>${chk(a,'registered','インボイス登録')}</td><td>${chk(a,'special','特例')}</td><td>${inp(a,'company',170)}</td><td>${inp(a,'signer',170)}</td><td>${inp(a,'invoiceNo',140)}</td><td>${chk(a,'takken','宅建士')}</td><td>${inp(a,'addr',200)}</td><td>${inp(a,'tel',120)}</td><td>${inp(a,'bank',220)}</td></tr>`).join('')}</tbody></table></div></section>
   <form class="panel" id="addAgentForm"><h2>エージェントを追加</h2><div class="form">
